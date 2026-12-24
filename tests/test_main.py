@@ -27,4 +27,39 @@ assert odd["surprise"] == 42 and list(odd)[-1] == "surprise"
 # normalizing twice changes nothing (previous-run data goes through it again)
 assert main.normalize(spot) == spot
 
+# One stalled response must not cost a supplier its day: both red runs so far
+# (Enefit 2026-10-12, Elektrum 2026-12-24) were a single timeout on a healthy
+# site. A real socket rather than a mock, so the retry is the one requests does.
+import http.server, threading
+
+release_stalled = threading.Event()
+seen_user_agents = []
+
+
+class StallsOnFirstRequest(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        seen_user_agents.append(self.headers["User-Agent"])
+        if len(seen_user_agents) == 1:
+            release_stalled.wait()  # outlasts the client's timeout, then hangs up
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), StallsOnFirstRequest)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+try:
+    reply = main.make_session().get(f"http://127.0.0.1:{server.server_port}/",
+                                    timeout=0.5)
+    assert reply.text == "ok"
+    assert seen_user_agents == [main.UA, main.UA], seen_user_agents
+finally:
+    release_stalled.set()
+    server.shutdown()
+
 print("ALL TESTS PASSED, schema_version", 2, "fields:", len(main.PACKAGE_FIELDS))

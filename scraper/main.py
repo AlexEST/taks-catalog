@@ -1,6 +1,8 @@
 """taks-catalog orchestrator: parsers + manual overrides -> catalog.json"""
 import json, os, sys, pathlib, datetime
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 ROOT = pathlib.Path(__file__).parent.parent
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -52,13 +54,31 @@ def write_atomic(p: pathlib.Path, text: str) -> None:
         tmp.unlink(missing_ok=True)  # no-op after a successful replace
 
 
+# Extra attempts per request after a connect/read failure. The first one is
+# immediate, the next waits RETRY_BACKOFF_FACTOR_S * 2 seconds. HTTP statuses
+# are not retried: a 451 or 500 is the site's answer, not a network blip.
+RETRY_COUNT = 2
+RETRY_BACKOFF_FACTOR_S = 2
+
+
+def make_session() -> requests.Session:
+    """Every parser fetches through this session, so one stalled connection is
+    retried here instead of marking a healthy supplier stale for a day."""
+    session = requests.Session()
+    session.headers["User-Agent"] = UA
+    adapter = HTTPAdapter(max_retries=Retry(total=RETRY_COUNT,
+                                            backoff_factor=RETRY_BACKOFF_FACTOR_S))
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
 def main() -> int:
     previous = load_json(ROOT / "catalog.json", {"suppliers": []})
     prev_by_name = {s["name"]: s for s in previous.get("suppliers", [])}
     overrides = load_json(ROOT / "overrides.json", {"suppliers": []})
 
-    session = requests.Session()
-    session.headers["User-Agent"] = UA
+    session = make_session()
 
     suppliers, failures = [], []
     for name, fn in PARSERS.items():
