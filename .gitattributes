@@ -1,0 +1,2 @@
+# cron runs this on Linux; a CRLF checkout on Windows must not leak into it
+*.sh text eol=lf
