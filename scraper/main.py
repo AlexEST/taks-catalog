@@ -32,8 +32,11 @@ def normalize(pkg: dict) -> dict:
             | {k: v for k, v in pkg.items() if k not in PACKAGE_FIELDS})
 
 
+TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"  # UTC; freshness.py reads generated_at back
+
+
 def now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.datetime.now(datetime.timezone.utc).strftime(TIMESTAMP_FORMAT)
 
 
 def load_json(p: pathlib.Path, default):
