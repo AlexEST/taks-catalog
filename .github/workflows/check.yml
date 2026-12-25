@@ -1,0 +1,26 @@
+name: check-catalog
+# The catalog is built by scripts/update.sh on a self-managed host (README,
+# "Where it runs"). This job only watches the result: tests on the code, then
+# a red build - and GitHub's email - when a supplier is stale or the host has
+# not published for a day.
+on:
+  schedule:
+    - cron: "17 6 * * *"   # daily 06:17 UTC, after the host's 05:43 local run
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.14" }   # what the host runs
+      - run: pip install -r requirements.txt
+      - run: python tests/test_alexela.py
+      - run: python tests/test_elektrum.py
+      - run: python tests/test_enefit.py
+      - run: python tests/test_freshness.py
+      - run: python tests/test_main.py
+      - run: python tests/test_viru_elenger.py
+      - run: python scraper/freshness.py

@@ -6,11 +6,42 @@ Consumed by the Taks Android app as static JSON; git history doubles as
 a free price archive.
 
 ## How it works
-Daily GitHub Actions cron runs `scraper/main.py`:
-site parsers (`scraper/parsers/`) + manual `overrides.json` -> `catalog.json`.
-Commit happens only on change. A broken parser keeps the supplier's previous
-data marked `"stale": true` and turns CI red (email notification) without
-breaking the published file.
+A daily cron job runs `scripts/update.sh`: the tests, then `scraper/main.py`:
+site parsers (`scraper/parsers/`) + manual `overrides.json` -> `catalog.json`,
+committed and pushed as `taks-catalog-bot`. A broken parser keeps the
+supplier's previous data marked `"stale": true` without breaking the
+published file.
+
+GitHub Actions (`check.yml`) does not build anything. Once a day it runs the
+tests and `scraper/freshness.py` against the committed file, and goes red
+(email notification) when a supplier is stale or when `generated_at` is more
+than 24 h old, i.e. the host did not publish.
+
+## Where it runs
+On a self-managed host in Estonia, not on GitHub-hosted runners: since
+2026-12-24 `minu.elektrum.ee` drops connections from them (four runs out of
+four, Azure and AWS, all in the US), while it answers from Estonian networks.
+A self-hosted GitHub runner was ruled out because the repository is public.
+
+Setup, once (Linux, Python 3.12+, git):
+
+    ssh-keygen -t ed25519 -N "" -C "taks-catalog host" -f ~/.ssh/taks_catalog_deploy
+    # GitHub: Settings -> Deploy keys -> Add deploy key, paste the .pub file,
+    # tick "Allow write access". The key can write to this repository only.
+    export GIT_SSH_COMMAND="ssh -i ~/.ssh/taks_catalog_deploy -o IdentitiesOnly=yes"
+    git clone git@github.com:AlexEST/taks-catalog.git ~/taks-catalog
+    cd ~/taks-catalog
+    git config core.sshCommand "$GIT_SSH_COMMAND"
+    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+    scripts/update.sh        # first run by hand; exit 0 = published, nothing stale
+
+Then `crontab -e`, host local time, any time that ends before 06:17 UTC:
+
+    43 5 * * * $HOME/taks-catalog/scripts/update.sh >> $HOME/taks-catalog-update.log 2>&1
+
+The clone belongs to the job: every run starts with `git reset --hard
+origin/main`, so do not develop in it. After a change to `requirements.txt`,
+repeat the `pip install` line.
 
 ## Supplier status (recon 2026-08)
 | Supplier | Method | Notes |
